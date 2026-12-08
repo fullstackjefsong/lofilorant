@@ -37,6 +37,11 @@ export class Input {
     };
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && this.locked && !this.capture) return this.unlock();
+      if (e.code === 'Escape' && !this.locked && !this.capture && document.fullscreenElement) {
+        this.keyboard?.unlock();
+        void document.exitFullscreen();
+        return;
+      }
       press(e.code, e);
     });
     addEventListener('keyup', (e) => this.held.delete(e.code));
@@ -59,6 +64,7 @@ export class Input {
       if (this.locked) this.onLock();
       else {
         this.held.clear();
+        this.keyboard?.unlock();
         this.onUnlock();
       }
     });
@@ -69,29 +75,46 @@ export class Input {
     return this.locked || this.touchActive;
   }
 
-  async lock(fullscreen: boolean) {
-    if (fullscreen && !document.fullscreenElement) {
-      try {
-        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-        // Keyboard Lock lets the page receive Ctrl+W / Esc etc. while fullscreen (Chromium).
-        await (navigator as unknown as { keyboard?: { lock(): Promise<void> } }).keyboard?.lock();
-      } catch {
-        /* not supported */
-      }
-    }
+  /** Called when the mouse could not be captured (user must click again). */
+  onLockFail: () => void = () => {};
+
+  private async pointerLock() {
+    const req = this.canvas.requestPointerLock as (o?: object) => Promise<void> | void;
     try {
-      await (this.canvas.requestPointerLock as (o?: object) => Promise<void>).call(this.canvas, { unadjustedMovement: true });
+      await req.call(this.canvas, { unadjustedMovement: true });
     } catch {
       try {
-        await this.canvas.requestPointerLock();
+        await req.call(this.canvas);
       } catch {
-        /* browser cooldown after Esc; user can click again */
+        /* needs a fresh click (or browser cooldown after Esc) */
       }
     }
   }
 
+  async lock(fullscreen: boolean) {
+    // Pointer lock first: requestFullscreen consumes the click's user activation in Chromium.
+    await this.pointerLock();
+    if (fullscreen && !document.fullscreenElement) {
+      try {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        // Lock only game keys so Ctrl+W etc. can't close the window; Esc stays free to exit fullscreen.
+        const codes = Object.values(this.binds).filter((c) => !/^(Mouse|Wheel)|^Escape$/.test(c));
+        await this.keyboard?.lock([...new Set([...codes, 'KeyW', 'KeyQ', 'KeyT', 'KeyN', 'Tab'])]);
+      } catch {
+        /* not supported */
+      }
+    }
+    if (!document.pointerLockElement) await this.pointerLock();
+    if (!document.pointerLockElement && !this.touchActive) this.onLockFail();
+  }
+
   unlock() {
+    this.keyboard?.unlock();
     if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  private get keyboard() {
+    return (navigator as unknown as { keyboard?: { lock(c?: string[]): Promise<void>; unlock(): void } }).keyboard;
   }
 
   down(a: Action) {

@@ -75,7 +75,8 @@ export class Menu {
 
   pause() {
     this.screen('panel', `<h2>PAUSED</h2><button data-do="resume" class="big">RESUME</button>
-      <button data-do="settings">SETTINGS</button><button data-do="quit">QUIT TO TITLE</button>`);
+      <button data-do="settings">SETTINGS</button><button data-do="quit">QUIT TO TITLE</button>
+      <p class="tag">Click RESUME to capture the mouse · Esc leaves fullscreen</p>`);
     this.back = () => this.pause();
   }
 

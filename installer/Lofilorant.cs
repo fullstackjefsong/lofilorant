@@ -90,10 +90,10 @@ static class Program
                 tray.ContextMenuStrip = menu;
                 tray.DoubleClick += delegate { OpenBrowser(); };
                 tray.Visible = true;
-                tray.ShowBalloonTip(4000, "Lofilorant is live", "Game opened in your browser. Right-click this tray icon to quit.", ToolTipIcon.Info);
+                tray.ShowBalloonTip(3000, "Lofilorant is running", "Closing the game window quits Lofilorant.", ToolTipIcon.Info);
                 // Lets a re-install or uninstall ask this instance to exit so the exe can be replaced.
                 var poll = new System.Windows.Forms.Timer { Interval = 500 };
-                poll.Tick += delegate { if (quit.WaitOne(0)) Application.Exit(); };
+                poll.Tick += delegate { if (quit.WaitOne(0) || AppWindowClosed()) Application.Exit(); };
                 poll.Start();
                 Application.Run();
                 tray.Visible = false;
@@ -103,9 +103,49 @@ static class Program
         return 0;
     }
 
+    static Process appWindow;
+    static DateTime appStarted;
+
+    // Opens the game as a standalone app window (Edge/Chrome --app with its own profile), like an installed PWA.
     static void OpenBrowser()
     {
+        string browser = FindBrowser();
+        if (browser != null)
+        {
+            string profile = Path.Combine(InstallDir, "AppProfile");
+            var p = Process.Start(new ProcessStartInfo(browser,
+                "--app=" + GameUrl + " --user-data-dir=\"" + profile + "\" --start-maximized --no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2")
+                { UseShellExecute = false });
+            if (appWindow == null || appWindow.HasExited) { appWindow = p; appStarted = DateTime.UtcNow; }
+            return;
+        }
         Process.Start(new ProcessStartInfo(GameUrl) { UseShellExecute = true });
+    }
+
+    static string FindBrowser()
+    {
+        foreach (string exe in new[] { "msedge.exe", "chrome.exe" })
+        {
+            foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+                using (var k = hive.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe))
+                {
+                    var v = k == null ? null : k.GetValue(null) as string;
+                    if (!string.IsNullOrEmpty(v) && File.Exists(v.Trim('"'))) return v.Trim('"');
+                }
+        }
+        foreach (string pf in new[] { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable("ProgramFiles") })
+        {
+            if (string.IsNullOrEmpty(pf)) continue;
+            string edge = Path.Combine(pf, "Microsoft\\Edge\\Application\\msedge.exe");
+            if (File.Exists(edge)) return edge;
+        }
+        return null;
+    }
+
+    /** True once the app window we launched has been closed (quit the server with it). */
+    static bool AppWindowClosed()
+    {
+        return appWindow != null && appWindow.HasExited && (DateTime.UtcNow - appStarted).TotalSeconds > 4;
     }
 
     static Dictionary<string, byte[]> LoadAssets()
@@ -342,7 +382,7 @@ sealed class InstallForm : Form
         {
             Text = "Lo-fi Valorant-style movement & aim trainer. Single player, fully offline.\n\n" +
                    "Lofilorant will be installed for your Windows account only (no admin needed) in:\n" + installDir +
-                   "\n\nIt plays in your web browser. Use Chrome or Edge for the best controls. A tray icon lets you quit.",
+                   "\n\nIt opens in its own game window (via Microsoft Edge). Closing the window quits the game.",
             Location = new Point(18, 88), Size = new Size(434, 110), UseMnemonic = false
         };
         desktop.Location = new Point(20, 204);

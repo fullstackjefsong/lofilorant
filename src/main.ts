@@ -133,6 +133,7 @@ function endMatch() {
 }
 
 input.onUnlock = () => state === 'playing' && pause();
+input.onLockFail = () => state === 'playing' && pause();
 menu.onPlay = play;
 menu.onResume = play;
 menu.onQuit = toTitle;
