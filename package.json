@@ -1,6 +1,6 @@
 {
     "name": "lofilorant",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Lo-fi Valorant-style movement and aim trainer with bots",
     "scripts": {
         "dev": "vite",
