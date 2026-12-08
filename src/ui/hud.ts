@@ -67,7 +67,8 @@ export class Hud {
     this.hp.classList.toggle('low', s.hp < 50);
     this.ammo.innerHTML = `<small>${s.weapon.toUpperCase()}</small><b>${s.reloading ? 'RELOADING' : s.ammo}</b>`;
     Array.from(this.slots.children).forEach((c, i) => c.classList.toggle('on', i === s.slot));
-    this.timer.textContent = s.time === null ? '∞' : `${Math.floor(s.time / 60)}:${String(Math.ceil(s.time % 60) % 60).padStart(2, '0')}`;
+    const secs = Math.ceil(s.time ?? 0);
+    this.timer.textContent = s.time === null ? '∞' : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     this.timer.classList.toggle('low', s.time !== null && s.time < 10);
     this.score.innerHTML = `<b>${s.kills}</b> K &nbsp; <b>${s.deaths}</b> D${s.streak > 1 ? ` &nbsp; <em>${s.streak} STREAK</em>` : ''}`;
     this.fps.textContent = s.fps === null ? '' : `${s.fps} FPS`;

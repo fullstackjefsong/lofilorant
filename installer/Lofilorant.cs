@@ -343,12 +343,14 @@ sealed class InstallForm : Form
             Text = "Lo-fi Valorant-style movement & aim trainer. Single player, fully offline.\n\n" +
                    "Lofilorant will be installed for your Windows account only (no admin needed) in:\n" + installDir +
                    "\n\nIt plays in your web browser. Use Chrome or Edge for the best controls. A tray icon lets you quit.",
-            Location = new Point(18, 88), Size = new Size(434, 110)
+            Location = new Point(18, 88), Size = new Size(434, 110), UseMnemonic = false
         };
         desktop.Location = new Point(20, 204);
         launch.Location = new Point(20, 228);
-        var install = new Button { ForeColor = Color.Black,  Text = "Install", DialogResult = DialogResult.OK, Size = new Size(96, 30), Location = new Point(248, 258) };
-        var cancel = new Button { ForeColor = Color.Black,  Text = "Cancel", DialogResult = DialogResult.Cancel, Size = new Size(96, 30), Location = new Point(356, 258) };
+        var install = new Button { FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 70, 85), ForeColor = Color.White, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Text = "Install", DialogResult = DialogResult.OK, Size = new Size(96, 30), Location = new Point(248, 258) };
+        var cancel = new Button { FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(236, 232, 225), ForeColor = Color.Black, Text = "Cancel", DialogResult = DialogResult.Cancel, Size = new Size(96, 30), Location = new Point(356, 258) };
+        install.FlatAppearance.BorderSize = 0;
+        cancel.FlatAppearance.BorderSize = 0;
         AcceptButton = install; CancelButton = cancel;
         Controls.AddRange(new Control[] { banner, info, desktop, launch, install, cancel });
     }
