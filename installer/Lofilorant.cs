@@ -1,6 +1,7 @@
 ﻿// Lofilorant installer + launcher. One self-contained exe (C# 5 / .NET Framework 4.x, built into Windows 10/11).
 //   Run from anywhere  -> per-user install (no admin): %LOCALAPPDATA%\Programs\Lofilorant, Start menu + desktop shortcuts.
-//   Run installed copy -> serves the embedded game on 127.0.0.1 and opens it in the default browser; tray icon to quit.
+//   Run installed copy -> serves the embedded game on 127.0.0.1 and opens it in an Edge/Chrome app window
+//   (default browser as fallback); quits when the game window/tab closes, or from the tray icon.
 //   --uninstall [/S]   -> removes shortcuts, the Apps & features entry and the install folder.
 //   /S                 -> silent install.   --serve -> headless server only (used by CI smoke tests).
 using System;
@@ -93,7 +94,10 @@ static class Program
                 tray.ShowBalloonTip(3000, "Lofilorant is running", "Closing the game window quits Lofilorant.", ToolTipIcon.Info);
                 // Lets a re-install or uninstall ask this instance to exit so the exe can be replaced.
                 var poll = new System.Windows.Forms.Timer { Interval = 500 };
-                poll.Tick += delegate { if (quit.WaitOne(0) || AppWindowClosed()) Application.Exit(); };
+                // Quit when all game pages are gone. Pages ping every 15 s (background tabs may be throttled to
+                // 1/min, hence 150 s); once our app-window process has exited, 70 s is enough. The process exit
+                // alone isn't trusted: Edge may hand the launch off to an already-running instance.
+                poll.Tick += delegate { if (quit.WaitOne(0) || AllPagesClosed(AppWindowClosed() ? 70 : 150)) Application.Exit(); };
                 poll.Start();
                 Application.Run();
                 tray.Visible = false;
@@ -148,6 +152,37 @@ static class Program
         return appWindow != null && appWindow.HasExited && (DateTime.UtcNow - appStarted).TotalSeconds > 4;
     }
 
+    // Game pages ping /__alive every 15 s and send /__bye on close. This also covers the default-browser
+    // fallback, where the launched process can't be tracked (it usually hands off to an existing browser).
+    static readonly object clientLock = new object();
+    static readonly Dictionary<string, DateTime> clients = new Dictionary<string, DateTime>();
+    static DateTime lastActivity = DateTime.MaxValue;
+
+    static void Heartbeat(string id, bool alive)
+    {
+        lock (clientLock)
+        {
+            if (alive) clients[id] = DateTime.UtcNow;
+            else clients.Remove(id);
+            lastActivity = DateTime.UtcNow;
+        }
+    }
+
+    /** True when every game page that connected has closed or gone silent for longer than liveSecs. */
+    static bool AllPagesClosed(double liveSecs)
+    {
+        lock (clientLock)
+        {
+            var now = DateTime.UtcNow;
+            // No page ever connected: only give up if the app window we launched is gone.
+            if (lastActivity == DateTime.MaxValue) return AppWindowClosed() && (now - appStarted).TotalSeconds > 30;
+            // Grace period so a page reload (bye, then a new alive) doesn't quit.
+            if ((now - lastActivity).TotalSeconds < 6) return false;
+            foreach (var seen in clients.Values) if ((now - seen).TotalSeconds < liveSecs) return false;
+            return true;
+        }
+    }
+
     static Dictionary<string, byte[]> LoadAssets()
     {
         var assets = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -199,6 +234,13 @@ static class Program
                 int cut = path.IndexOfAny(new[] { '?', '#' });
                 if (cut >= 0) path = path.Substring(0, cut);
                 path = Uri.UnescapeDataString(path);
+                if (path == "/__alive" || path == "/__bye")
+                {
+                    int q = parts[1].IndexOf("id=", StringComparison.Ordinal);
+                    Heartbeat(q < 0 ? "" : parts[1].Substring(q + 3), path == "/__alive");
+                    Respond(stream, 204, "No Content", "text/plain", new byte[0], true);
+                    return;
+                }
                 if (path == "/") path = "/index.html";
                 byte[] body;
                 if (!assets.TryGetValue(path, out body)) { Respond(stream, 404, "Not Found", "text/plain", Encoding.ASCII.GetBytes("Not found"), method == "HEAD"); return; }

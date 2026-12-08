@@ -8,7 +8,7 @@ Lo-fi Valorant-style movement and aim trainer: gray boxes, capsule bots, tight g
 2. Run it. If SmartScreen appears, click **More info → Run anyway** (the exe isn't code-signed).
 3. Click **Install**. No admin rights needed. It installs to `%LOCALAPPDATA%\Programs\Lofilorant` and adds Start menu and desktop shortcuts.
 
-Launching opens the game in its own window (Microsoft Edge app mode, falling back to Chrome or your default browser) served from a tiny local server (`127.0.0.1:41797`, no network access needed). Closing the window quits the game. In game, **Esc** pauses and frees the mouse; press **Esc** again to leave fullscreen. Uninstall from **Settings → Apps**.
+Launching opens the game in its own window (Microsoft Edge app mode, falling back to Chrome or your default browser) served from a tiny local server (`127.0.0.1:41797`, no network access needed). Closing the game window (or browser tab, in the fallback case) quits the game within a few seconds; you can also right-click the tray icon → **Quit Lofilorant**. In game, **Esc** pauses and frees the mouse; press **Esc** again to leave fullscreen. Uninstall from **Settings → Apps**.
 
 ## Develop
 

@@ -17,6 +17,17 @@ import { loadSettings } from './ui/settings';
 type State = 'title' | 'playing' | 'paused' | 'results';
 const FOV = 70;
 
+// Served by the Windows launcher: heartbeat so closing the game window/tab stops the local server.
+// Runs before the top-level awaits below so the launcher sees the page right away.
+if (!import.meta.env.DEV && location.hostname === '127.0.0.1') {
+  const id = Math.random().toString(36).slice(2);
+  const ping = (p: string) => fetch(`/__${p}?id=${id}`, { cache: 'no-store', keepalive: true }).catch(() => {});
+  void ping('alive');
+  setInterval(() => ping('alive'), 15000);
+  addEventListener('pagehide', () => ping('bye'));
+  addEventListener('pageshow', (e) => e.persisted && ping('alive'));
+}
+
 const physics = new Physics();
 await physics.init();
 
