@@ -1,9 +1,7 @@
-﻿// Lofilorant installer + launcher. One self-contained exe (C# 5 / .NET Framework 4.x, built into Windows 10/11).
-//   Run from anywhere  -> per-user install (no admin): %LOCALAPPDATA%\Programs\Lofilorant, Start menu + desktop shortcuts.
-//   Run installed copy -> serves the embedded game on 127.0.0.1 and opens it in an Edge/Chrome app window
-//   (default browser as fallback); quits when the game window/tab closes, or from the tray icon.
-//   --uninstall [/S]   -> removes shortcuts, the Apps & features entry and the install folder.
-//   /S                 -> silent install.   --serve -> headless server only (used by CI smoke tests).
+// Lofilorant launcher (C# 5 / .NET Framework 4.x, built into Windows 10/11). Installed by Inno Setup (Lofilorant.iss).
+//   (no args) -> serves the game files in .\web on 127.0.0.1 and opens them in an Edge/Chrome app window
+//                (default browser as fallback); quits when the game window/tab closes, or from the tray icon.
+//   --quit    -> asks a running copy to exit.   --serve -> headless server only (used by CI smoke tests).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -26,7 +24,6 @@ static class Program
     const int Port = 41797;
     const string QuitEventName = "Local\\Lofilorant-Quit";
     const string PlayMutexName = "Local\\Lofilorant-Play";
-    const string UninstallKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Lofilorant";
 
     static readonly Dictionary<string, string> Mime = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -35,31 +32,24 @@ static class Program
         { ".webmanifest", "application/manifest+json" }, { ".wasm", "application/wasm" }, { ".json", "application/json" }, { ".ico", "image/x-icon" }
     };
 
-    static string Version { get { return Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
-    static string InstallDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", AppName); } }
-    static string InstalledExe { get { return Path.Combine(InstallDir, AppName + ".exe"); } }
+    static string AppDir { get { return Path.GetDirectoryName(Path.GetFullPath(Application.ExecutablePath)); } }
     static string GameUrl { get { return "http://127.0.0.1:" + Port + "/"; } }
-    static string StartMenuLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk"); } }
-    static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk"); } }
 
     [STAThread]
     static int Main(string[] argv)
     {
         var args = new List<string>(argv);
-        bool silent = args.Contains("/S") || args.Contains("--silent");
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try
         {
-            if (args.Contains("--uninstall")) return Uninstall(silent);
+            if (args.Contains("--quit")) { StopRunningCopy(); return 0; }
             if (args.Contains("--serve")) { StartServer(); Thread.Sleep(Timeout.Infinite); return 0; }
-            string self = Path.GetFullPath(Application.ExecutablePath);
-            if (args.Contains("--play") || string.Equals(self, Path.GetFullPath(InstalledExe), StringComparison.OrdinalIgnoreCase)) return Play();
-            return Install(silent);
+            return Play();
         }
         catch (Exception ex)
         {
-            if (!silent) MessageBox.Show(ex.Message, DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -116,7 +106,7 @@ static class Program
         string browser = FindBrowser();
         if (browser != null)
         {
-            string profile = Path.Combine(InstallDir, "AppProfile");
+            string profile = Path.Combine(AppDir, "AppProfile");
             var p = Process.Start(new ProcessStartInfo(browser,
                 "--app=" + GameUrl + " --user-data-dir=\"" + profile + "\" --start-maximized --no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2")
                 { UseShellExecute = false });
@@ -186,18 +176,15 @@ static class Program
     static Dictionary<string, byte[]> LoadAssets()
     {
         var assets = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        var asm = Assembly.GetExecutingAssembly();
-        foreach (string name in asm.GetManifestResourceNames())
-        {
-            if (!name.StartsWith("web/")) continue;
-            using (var stream = asm.GetManifestResourceStream(name))
-            using (var memory = new MemoryStream()) { stream.CopyTo(memory); assets["/" + name.Substring(4)] = memory.ToArray(); }
-        }
-        if (!assets.ContainsKey("/index.html")) throw new InvalidOperationException("This Lofilorant build is missing its game files.");
+        string web = Path.Combine(AppDir, "web");
+        if (Directory.Exists(web))
+            foreach (string file in Directory.GetFiles(web, "*", SearchOption.AllDirectories))
+                assets["/" + file.Substring(web.Length + 1).Replace('\\', '/')] = File.ReadAllBytes(file);
+        if (!assets.ContainsKey("/index.html")) throw new InvalidOperationException("Lofilorant's game files are missing. Please reinstall Lofilorant.");
         return assets;
     }
 
-    // Minimal loopback-only HTTP/1.1 server: no admin URL reservation, no firewall prompt, serves embedded files only.
+    // Minimal loopback-only HTTP/1.1 server: no admin URL reservation, no firewall prompt, serves the game files only.
     static void StartServer()
     {
         var assets = LoadAssets();
@@ -285,50 +272,7 @@ static class Program
         stream.Flush();
     }
 
-    // ---------- Install ----------
-
-    static int Install(bool silent)
-    {
-        bool desktop = true, launch = !silent;
-        if (!silent)
-        {
-            using (var form = new InstallForm(Version, InstallDir))
-            {
-                if (form.ShowDialog() != DialogResult.OK) return 2;
-                desktop = form.DesktopShortcut;
-                launch = form.LaunchAfter;
-            }
-        }
-        StopRunningCopy();
-        Directory.CreateDirectory(InstallDir);
-        CopyWithRetry(Application.ExecutablePath, InstalledExe);
-
-        CreateShortcut(StartMenuLink, InstalledExe, "", "Play Lofilorant");
-        if (desktop) CreateShortcut(DesktopLink, InstalledExe, "", "Play Lofilorant");
-        else if (File.Exists(DesktopLink)) File.Delete(DesktopLink);
-
-        using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
-        {
-            key.SetValue("DisplayName", DisplayName);
-            key.SetValue("DisplayVersion", Version);
-            key.SetValue("Publisher", Publisher);
-            key.SetValue("DisplayIcon", InstalledExe);
-            key.SetValue("InstallLocation", InstallDir);
-            key.SetValue("UninstallString", "\"" + InstalledExe + "\" --uninstall");
-            key.SetValue("QuietUninstallString", "\"" + InstalledExe + "\" --uninstall /S");
-            key.SetValue("URLInfoAbout", "https://github.com/fullstackjefsong/lofilorant");
-            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
-            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-            key.SetValue("EstimatedSize", (int)Math.Max(1, new FileInfo(InstalledExe).Length / 1024), RegistryValueKind.DWord);
-        }
-
-        if (!silent)
-            MessageBox.Show("Lofilorant " + Version + " is installed!\n\nFind it in the Start menu" + (desktop ? " or on your desktop" : "") +
-                ".\nUninstall anytime from Settings > Apps.", DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-        if (launch) Process.Start(InstalledExe);
-        return 0;
-    }
-
+    // Asks a running copy to exit (used by the installer/uninstaller before replacing or removing files).
     static void StopRunningCopy()
     {
         EventWaitHandle quit;
@@ -343,98 +287,4 @@ static class Program
         }
         Thread.Sleep(300);
     }
-
-    static void CopyWithRetry(string from, string to)
-    {
-        if (string.Equals(Path.GetFullPath(from), Path.GetFullPath(to), StringComparison.OrdinalIgnoreCase)) return;
-        for (int attempt = 0; ; attempt++)
-        {
-            try { File.Copy(from, to, true); return; }
-            catch (IOException) { if (attempt >= 20) throw new IOException("Lofilorant is still running. Quit it from the tray icon and run the installer again."); Thread.Sleep(250); }
-        }
-    }
-
-    static void CreateShortcut(string linkPath, string target, string arguments, string description)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(linkPath));
-        Type shellType = Type.GetTypeFromProgID("WScript.Shell");
-        object shell = Activator.CreateInstance(shellType);
-        object link = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { linkPath });
-        Type linkType = link.GetType();
-        linkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, link, new object[] { target });
-        linkType.InvokeMember("Arguments", BindingFlags.SetProperty, null, link, new object[] { arguments });
-        linkType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, link, new object[] { Path.GetDirectoryName(target) });
-        linkType.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { description });
-        linkType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, link, new object[] { target + ",0" });
-        linkType.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
-    }
-
-    // ---------- Uninstall ----------
-
-    static int Uninstall(bool silent)
-    {
-        if (!silent && MessageBox.Show("Uninstall Lofilorant? The bots will miss you.", DisplayName,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 2;
-        StopRunningCopy();
-        foreach (string link in new[] { StartMenuLink, DesktopLink })
-            if (File.Exists(link)) File.Delete(link);
-        Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
-
-        string self = Path.GetFullPath(Application.ExecutablePath);
-        bool runningFromInstall = self.StartsWith(Path.GetFullPath(InstallDir) + "\\", StringComparison.OrdinalIgnoreCase);
-        if (runningFromInstall)
-        {
-            // A running exe cannot delete itself; let a short-lived hidden cmd remove the folder after we exit.
-            Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"" + InstallDir + "\"")
-            { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
-        }
-        else if (Directory.Exists(InstallDir)) Directory.Delete(InstallDir, true);
-
-        if (!silent) MessageBox.Show("Lofilorant has been uninstalled. GG.", DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-        return 0;
-    }
 }
-
-sealed class InstallForm : Form
-{
-    readonly CheckBox desktop = new CheckBox { Text = "Create a desktop shortcut", Checked = true, AutoSize = true };
-    readonly CheckBox launch = new CheckBox { Text = "Play Lofilorant when setup finishes", Checked = true, AutoSize = true };
-    public bool DesktopShortcut { get { return desktop.Checked; } }
-    public bool LaunchAfter { get { return launch.Checked; } }
-
-    public InstallForm(string version, string installDir)
-    {
-        Text = "Lofilorant Setup";
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false; MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
-        AutoScaleMode = AutoScaleMode.Font;
-        Font = new Font("Segoe UI", 9f);
-        ClientSize = new Size(470, 300);
-        BackColor = Color.FromArgb(15, 25, 35); ForeColor = Color.FromArgb(236, 232, 225);
-
-        var banner = new Panel { Dock = DockStyle.Top, Height = 74, BackColor = Color.FromArgb(255, 70, 85) };
-        var logo = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle(14, 13, 48, 48), BackColor = Color.Transparent };
-        var title = new Label { Text = "LOFILORANT", ForeColor = Color.White, Font = new Font("Impact", 22f), AutoSize = true, Location = new Point(72, 8), BackColor = Color.Transparent };
-        var tagline = new Label { Text = "SONG Labs  \u00B7  v" + version, ForeColor = Color.White, AutoSize = true, Location = new Point(76, 48), BackColor = Color.Transparent };
-        banner.Controls.AddRange(new Control[] { logo, title, tagline });
-
-        var info = new Label
-        {
-            Text = "Lo-fi Valorant-style movement & aim trainer. Single player, fully offline.\n\n" +
-                   "Lofilorant will be installed for your Windows account only (no admin needed) in:\n" + installDir +
-                   "\n\nIt opens in its own game window (via Microsoft Edge). Closing the window quits the game.",
-            Location = new Point(18, 88), Size = new Size(434, 110), UseMnemonic = false
-        };
-        desktop.Location = new Point(20, 204);
-        launch.Location = new Point(20, 228);
-        var install = new Button { FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(255, 70, 85), ForeColor = Color.White, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Text = "Install", DialogResult = DialogResult.OK, Size = new Size(96, 30), Location = new Point(248, 258) };
-        var cancel = new Button { FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(236, 232, 225), ForeColor = Color.Black, Text = "Cancel", DialogResult = DialogResult.Cancel, Size = new Size(96, 30), Location = new Point(356, 258) };
-        install.FlatAppearance.BorderSize = 0;
-        cancel.FlatAppearance.BorderSize = 0;
-        AcceptButton = install; CancelButton = cancel;
-        Controls.AddRange(new Control[] { banner, info, desktop, launch, install, cancel });
-    }
-}
-

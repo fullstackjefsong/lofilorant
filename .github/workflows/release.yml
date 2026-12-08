@@ -20,13 +20,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install Inno Setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Build Lofilorant-Setup.exe
         shell: pwsh
         run: ./installer/build.ps1 -Build
-      - name: Smoke test embedded server
+      - name: Smoke test launcher server
         shell: pwsh
         run: |
-          $p = Start-Process release/Lofilorant-Setup.exe -ArgumentList '--serve' -PassThru
+          $p = Start-Process release/app/Lofilorant.exe -ArgumentList '--serve' -PassThru
           Start-Sleep 3
           try {
             $page = Invoke-WebRequest http://127.0.0.1:41797/ -UseBasicParsing

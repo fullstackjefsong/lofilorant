@@ -1,5 +1,5 @@
-# Builds release\Lofilorant-Setup.exe: one self-contained installer/launcher with the game embedded.
-# Uses the C# compiler that ships with Windows (.NET Framework 4.x). Run `npm run build` first (or pass -Build).
+# Builds release\Lofilorant-Setup.exe: an Inno Setup installer for the launcher (release\app\Lofilorant.exe) + game files.
+# Compiles the launcher with the C# compiler that ships with Windows (.NET Framework 4.x). Run `npm run build` first (or pass -Build).
 param([switch]$Build)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -62,15 +62,24 @@ using System.Reflection;
 [assembly: AssemblyFileVersion("$version.0")]
 "@ | Set-Content -Encoding ASCII $assemblyInfo
 
-# Embed every built file as web/<relative path>.
-$webFull = (Resolve-Path $web).Path
-$resources = Get-ChildItem $web -Recurse -File | ForEach-Object {
-    "/resource:$($_.FullName),web/$($_.FullName.Substring($webFull.Length + 1).Replace('\', '/'))"
-}
+# Stage release\app: the launcher exe + the built game in web\.
+$app = Join-Path $out 'app'
+if (Test-Path $app) { Remove-Item -Recurse -Force $app }
+New-Item -ItemType Directory -Force $app | Out-Null
+Copy-Item -Recurse $web (Join-Path $app 'web')
 
-$output = Join-Path $out 'Lofilorant-Setup.exe'
-$cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/out:$output", "/win32icon:$icon",
-    '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll') + $resources + @((Join-Path $installer 'Lofilorant.cs'), $assemblyInfo)
+$exe = Join-Path $app 'Lofilorant.exe'
+$cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/out:$exe", "/win32icon:$icon",
+    '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', (Join-Path $installer 'Lofilorant.cs'), $assemblyInfo)
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }
+
+# Package with Inno Setup (a standard installer that antivirus engines recognise).
+$iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") +
+    @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.InstallLocation 'ISCC.exe' }) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) was not found. Install it: winget install JRSoftware.InnoSetup' }
+& $iscc /Q "/DAppVersion=$version" (Join-Path $installer 'Lofilorant.iss')
+if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+$output = Join-Path $out 'Lofilorant-Setup.exe'
 Write-Host ("Built {0} (v{1}, {2:N0} KB)" -f $output, $version, ((Get-Item $output).Length / 1KB))

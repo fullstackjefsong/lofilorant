@@ -6,7 +6,7 @@ Lo-fi Valorant-style movement and aim trainer: gray boxes, capsule bots, tight g
 
 1. Download **Lofilorant-Setup.exe** from the [latest release](https://github.com/fullstackjefsong/lofilorant/releases/latest).
 2. Run it. If SmartScreen appears, click **More info → Run anyway** (the exe isn't code-signed).
-3. Click **Install**. No admin rights needed. It installs to `%LOCALAPPDATA%\Programs\Lofilorant` and adds Start menu and desktop shortcuts.
+3. Click through the setup wizard. No admin rights needed. It installs to `%LOCALAPPDATA%\Programs\Lofilorant` and adds Start menu and (optionally) desktop shortcuts.
 
 Launching opens the game in its own window (Microsoft Edge app mode, falling back to Chrome or your default browser) served from a tiny local server (`127.0.0.1:41797`, no network access needed). Closing the game window (or browser tab, in the fallback case) quits the game within a few seconds; you can also right-click the tray icon → **Quit Lofilorant**. In game, **Esc** pauses and frees the mouse; press **Esc** again to leave fullscreen. Uninstall from **Settings → Apps**.
 
@@ -17,7 +17,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # typecheck + production build to dist/
 npm run preview    # serve dist/ (PWA/service worker active)
-npm run installer  # build + package release\Lofilorant-Setup.exe
+npm run installer  # build + package release\Lofilorant-Setup.exe (needs Inno Setup 6: winget install JRSoftware.InnoSetup)
 ```
 
 Pushing a `v*` tag builds the installer on GitHub Actions and attaches it to a release.
