@@ -1,0 +1,51 @@
+name: Build installer
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build Lofilorant-Setup.exe
+        shell: pwsh
+        run: ./installer/build.ps1 -Build
+      - name: Smoke test embedded server
+        shell: pwsh
+        run: |
+          $p = Start-Process release/Lofilorant-Setup.exe -ArgumentList '--serve' -PassThru
+          Start-Sleep 3
+          try {
+            $page = Invoke-WebRequest http://127.0.0.1:41797/ -UseBasicParsing
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'Lofilorant') { throw 'Home page not served' }
+            $js = ([regex]'/assets/[^"]+\.js').Match($page.Content).Value
+            $r = Invoke-WebRequest "http://127.0.0.1:41797$js" -UseBasicParsing
+            if ($r.Headers['Content-Type'] -notmatch 'javascript') { throw 'Wrong JS content type' }
+          } finally { Stop-Process -Id $p.Id }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lofilorant-Setup
+          path: release/Lofilorant-Setup.exe
+      - name: Publish release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $tag release/Lofilorant-Setup.exe --clobber }
+          else { gh release create $tag release/Lofilorant-Setup.exe --title "Lofilorant $tag" --generate-notes }
