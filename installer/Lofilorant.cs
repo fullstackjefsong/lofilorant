@@ -187,8 +187,11 @@ static class Program
             "self.addEventListener('install',()=>self.skipWaiting());" +
             "self.addEventListener('activate',e=>e.waitUntil((async()=>{" +
             "for(const k of await caches.keys())await caches.delete(k);" +
+            // navigate() only works on clients this worker controls, so claim the stale pages first.
+            "await self.clients.claim();" +
+            "const cs=await self.clients.matchAll({type:'window',includeUncontrolled:true});" +
             "await self.registration.unregister();" +
-            "for(const c of await self.clients.matchAll({type:'window'}))c.navigate(c.url);})()));");
+            "await Promise.all(cs.map(c=>c.navigate(c.url).catch(()=>{})));})()));");
         assets["/registerSW.js"] = Encoding.ASCII.GetBytes(
             "navigator.serviceWorker&&navigator.serviceWorker.getRegistrations().then(r=>r.forEach(x=>x.unregister()));");
         return assets;
