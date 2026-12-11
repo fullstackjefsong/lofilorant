@@ -50,15 +50,13 @@ export interface Settings {
   timeLimit: number;
   randomize: boolean;
   theme: ThemeId | 'random';
-  /** Settings schema revision, for one-off migrations of saved values. */
-  rev?: number;
 }
 
 export const DEFAULTS: Settings = {
   sensitivity: 0.5, adsMult: 1, invertY: false, walkToggle: false, crouchToggle: false,
   binds: { ...DEFAULT_BINDS }, xh: {}, enemyColor: 'red', tracers: true, showFps: false, renderScale: 1,
   fullscreen: true, volume: 0.6, mode: 'arena', difficulty: 'normal', bots: 5, timeLimit: 5, randomize: true,
-  theme: 'none', rev: 3,
+  theme: 'none',
 };
 
 const KEY = 'lofilorant.settings.v2';
@@ -66,9 +64,7 @@ const KEY = 'lofilorant.settings.v2';
 export function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    // rev 3: default bot count dropped from 12 to 5.
-    if ((s.rev ?? 0) < 3 && s.bots === 12) s.bots = 5;
-    return { ...DEFAULTS, ...s, binds: { ...DEFAULT_BINDS, ...s.binds }, xh: { ...s.xh }, rev: 3 };
+    return { ...DEFAULTS, ...s, binds: { ...DEFAULT_BINDS, ...s.binds }, xh: { ...s.xh } };
   } catch {
     return structuredClone(DEFAULTS);
   }
