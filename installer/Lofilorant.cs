@@ -181,6 +181,16 @@ static class Program
             foreach (string file in Directory.GetFiles(web, "*", SearchOption.AllDirectories))
                 assets["/" + file.Substring(web.Length + 1).Replace('\\', '/')] = File.ReadAllBytes(file);
         if (!assets.ContainsKey("/index.html")) throw new InvalidOperationException("Lofilorant's game files are missing. Please reinstall Lofilorant.");
+        // The installed app is always served locally, so the PWA offline cache only causes stale builds after an
+        // upgrade. Replace the service worker with a kill switch that clears caches, unregisters and reloads open pages.
+        assets["/sw.js"] = Encoding.ASCII.GetBytes(
+            "self.addEventListener('install',()=>self.skipWaiting());" +
+            "self.addEventListener('activate',e=>e.waitUntil((async()=>{" +
+            "for(const k of await caches.keys())await caches.delete(k);" +
+            "await self.registration.unregister();" +
+            "for(const c of await self.clients.matchAll({type:'window'}))c.navigate(c.url);})()));");
+        assets["/registerSW.js"] = Encoding.ASCII.GetBytes(
+            "navigator.serviceWorker&&navigator.serviceWorker.getRegistrations().then(r=>r.forEach(x=>x.unregister()));");
         return assets;
     }
 
