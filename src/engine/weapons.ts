@@ -351,7 +351,7 @@ export class Arsenal {
     this.slot = slot;
     this.equipMax = this.equipT = this.gun?.spec.equip ?? 0.75;
     this.inspectT = 0;
-    sfx.equip(slot === 2);
+    sfx.equip(slot === 2, this.equipMax);
     this.show();
   }
 
@@ -373,10 +373,16 @@ export class Arsenal {
     player.kickPitch = g ? g.recoilPitch * CAMERA_KICK * DEG : 0;
     player.kickYaw = g ? g.recoilYaw * CAMERA_KICK * DEG : 0;
 
-    const e = this.equipT / this.equipMax;
+    // Equip flair, t: 0 → 1. Guns rise then get racked; the knife is flipped in hand.
+    const t = 1 - this.equipT / this.equipMax;
+    const rise = Math.pow(1 - Math.min(1, t / 0.45), 2);
+    const rack = t > 0.5 && t < 0.85 ? Math.sin(((t - 0.5) / 0.35) * Math.PI) : 0;
+    const spin = this.slot === 2 && this.equipT > 0 ? (1 - Math.pow(1 - Math.min(1, t / 0.8), 3)) * Math.PI * 4 : 0;
+    this.knife.vm.rotation.set(spin, 0, 0);
     const ins = Math.sin((1 - this.inspectT / 2.2) * Math.PI) * +(this.inspectT > 0);
-    this.holder.position.set(-ins * 0.12, -e * 0.35 + ins * 0.04, 0);
-    this.holder.rotation.set(e * 0.6, ins * 0.9, ins * 0.5);
+    const r = this.slot === 2 ? 0 : rack;
+    this.holder.position.set(-ins * 0.12 - r * 0.04, -rise * 0.35 + ins * 0.04 + r * 0.03, r * 0.07);
+    this.holder.rotation.set(rise * 0.6 + r * 0.15, ins * 0.9 + r * 0.2, ins * 0.5 + r * 0.55);
     return shots;
   }
 

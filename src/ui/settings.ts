@@ -1,4 +1,5 @@
 import type { Difficulty } from '../game/bots';
+import type { ThemeId } from '../game/themes';
 
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'walk' | 'crouch' | 'jump' | 'fire' | 'alt' | 'reload'
@@ -48,12 +49,16 @@ export interface Settings {
   bots: number;
   timeLimit: number;
   randomize: boolean;
+  theme: ThemeId | 'random';
+  /** Settings schema revision, for one-off migrations of saved values. */
+  rev?: number;
 }
 
 export const DEFAULTS: Settings = {
   sensitivity: 0.5, adsMult: 1, invertY: false, walkToggle: false, crouchToggle: false,
   binds: { ...DEFAULT_BINDS }, xh: {}, enemyColor: 'red', tracers: true, showFps: false, renderScale: 1,
-  fullscreen: true, volume: 0.6, mode: 'arena', difficulty: 'normal', bots: 12, timeLimit: 5, randomize: true,
+  fullscreen: true, volume: 0.6, mode: 'arena', difficulty: 'normal', bots: 5, timeLimit: 5, randomize: true,
+  theme: 'none', rev: 3,
 };
 
 const KEY = 'lofilorant.settings.v2';
@@ -61,7 +66,9 @@ const KEY = 'lofilorant.settings.v2';
 export function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { ...DEFAULTS, ...s, binds: { ...DEFAULT_BINDS, ...s.binds }, xh: { ...s.xh } };
+    // rev 3: default bot count dropped from 12 to 5.
+    if ((s.rev ?? 0) < 3 && s.bots === 12) s.bots = 5;
+    return { ...DEFAULTS, ...s, binds: { ...DEFAULT_BINDS, ...s.binds }, xh: { ...s.xh }, rev: 3 };
   } catch {
     return structuredClone(DEFAULTS);
   }
@@ -132,12 +139,13 @@ export const FIELDS: Field[] = [
   ...xhLines('0', 'Inner'),
   ...xhLines('1', 'Outer'),
   { k: 'renderScale', label: 'Render Scale', tab: 'VIDEO', opts: [[0.5, '50%'], [0.75, '75%'], [1, '100%']] },
+  { k: 'theme', label: 'World Theme (next match)', tab: 'VIDEO', opts: [['none', 'Gray Box (No Textures)'], ['desert', 'Desert Outpost'], ['neon', 'Neon City'], ['arctic', 'Arctic Base'], ['jungle', 'Jungle Ruins'], ['random', 'Random Each Match']] },
   { k: 'showFps', label: 'Show FPS', tab: 'VIDEO', bool: true },
   { k: 'fullscreen', label: 'Fullscreen on Play (makes Ctrl crouch safe)', tab: 'VIDEO', bool: true },
   { k: 'volume', label: 'Overall Volume', tab: 'AUDIO', range: [0, 1, 0.05] },
   { k: 'mode', label: 'Mode', tab: 'MATCH', opts: [['arena', 'Arena (bots shoot back)'], ['range', 'Range (passive targets)']] },
   { k: 'difficulty', label: 'Bot Difficulty', tab: 'MATCH', opts: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
-  { k: 'bots', label: 'Bots', tab: 'MATCH', range: [1, 20, 1] },
+  { k: 'bots', label: 'Number of Enemies', tab: 'MATCH', range: [1, 20, 1] },
   { k: 'timeLimit', label: 'Match Length', tab: 'MATCH', opts: [[0, 'Unlimited'], [2, '2 min'], [5, '5 min'], [10, '10 min']] },
   { k: 'randomize', label: 'Randomize Map & Spawns Each Game', tab: 'MATCH', bool: true },
 ];

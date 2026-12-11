@@ -5,8 +5,12 @@ import type { Fx } from '../engine/fx';
 import type { HitPart, Hittable } from '../engine/weapons';
 import { sfx } from '../engine/audio';
 import type { Arena } from './arena';
+import type { Theme } from './themes';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
+/** aggro pushes and hunts the player; hider holds cover and peeks; normal patrols. */
+type Style = 'aggro' | 'hider' | 'normal';
+const STYLES: Style[] = ['aggro', 'hider', 'normal'];
 
 // hit = per-shot hit chance at close range; head = fraction of hits that are headshots.
 const DIFFICULTY: Record<Difficulty, { reaction: number; hit: number; head: number; burst: number }> = {
@@ -61,11 +65,18 @@ class Bot {
   flash = 0;
   kills = 0;
   deaths = 0;
+  readonly style: Style;
+  cover: THREE.Vector3 | null = null;
+  coverTimer = Math.random();
+  holdT = 0;
+  peek = 0;
+  huntT = 0;
   readonly name: string;
   readonly lastSeen = new THREE.Vector3();
 
-  constructor(readonly id: number, readonly ch: Character, scene: THREE.Scene, color: [number, number]) {
+  constructor(readonly id: number, readonly ch: Character, scene: THREE.Scene, color: [number, number], theme: Theme | null) {
     this.name = BOT_NAMES[id % BOT_NAMES.length];
+    this.style = STYLES[id % STYLES.length];
     const add = (geo: THREE.BufferGeometry, y: number, color: number, part: HitPart | null) => {
       const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
       m.position.y = y;
@@ -81,7 +92,18 @@ class Bot {
     add(new THREE.SphereGeometry(0.17, 12, 10), 1.62, 0xffd6d9, 'head');
     // Visor (not a hitbox) so facing direction is readable.
     add(new THREE.BoxGeometry(0.22, 0.06, 0.08), 1.64, 0x111111, null).position.z = -0.14;
+    this.group.scale.set(1.2, 1.1, 1.2);
+    this.setTheme(theme);
     scene.add(this.group);
+  }
+
+  setTheme(t: Theme | null) {
+    const maps = [t?.legs, t?.body];
+    maps.forEach((map, i) => {
+      const m = this.hitboxes[i].material as THREE.MeshLambertMaterial;
+      m.map = map ?? null;
+      m.needsUpdate = true;
+    });
   }
 
   setFlash(on: boolean) {
@@ -99,12 +121,18 @@ export class Bots {
   difficulty: Difficulty = 'normal';
   passive = false;
   color: [number, number] = ENEMY_COLORS.red;
+  private theme: Theme | null = null;
   private readonly tmp = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene, private physics: Physics, private arena: Arena, private fx: Fx) {}
 
   get hitboxes() {
     return this.list.flatMap((b) => b.hitboxes);
+  }
+
+  setTheme(t: Theme | null) {
+    this.theme = t;
+    for (const b of this.list) b.setTheme(t);
   }
 
   setColor(name: string) {
@@ -121,7 +149,7 @@ export class Bots {
     this.list.length = 0;
     for (let i = 0; i < n; i++) {
       const p = this.arena.botSpawn(i, playerPos);
-      const b = new Bot(i, this.physics.createCharacter(p.x, 0.05, p.z), this.scene, this.color);
+      const b = new Bot(i, this.physics.createCharacter(p.x, 0.05, p.z), this.scene, this.color, this.theme);
       this.place(b, p);
       this.list.push(b);
     }
@@ -138,6 +166,8 @@ export class Bots {
     b.engaged = b.canSee = false;
     b.seeTime = b.lostTime = b.alerted = 0;
     b.vel.set(0, 0, 0);
+    b.cover = null;
+    b.peek = b.holdT = b.huntT = 0;
     b.yaw = Math.random() * Math.PI * 2;
     b.waypoint.copy(this.arena.randomWaypoint());
   }
@@ -221,7 +251,7 @@ export class Bots {
       } else if (b.engaged) {
         b.seeTime = 0;
         b.lostTime += dt;
-        if (b.lostTime > 2.5) {
+        if (b.lostTime > (b.style === 'aggro' ? 0.4 : 2.5)) {
           b.engaged = false;
           b.waypoint.copy(b.lastSeen);
         }
@@ -230,7 +260,7 @@ export class Bots {
       if (b.engaged && b.canSee) {
         b.shotTimer -= dt;
         b.strafeTimer -= dt;
-        const ready = b.seeTime >= cfg.reaction && player.protect <= 0;
+        const ready = b.seeTime >= cfg.reaction * (b.style === 'aggro' ? 0.8 : 1) && player.protect <= 0;
         if (ready && b.strafeTimer <= 0) {
           // Plant feet (counter-strafe) then fire once nearly stopped.
           if (Math.hypot(b.vel.x, b.vel.z) < 1.2 && b.shotTimer <= 0) {
@@ -240,19 +270,33 @@ export class Bots {
             if (b.burstLeft > 0) b.shotTimer = 0.11;
             else {
               b.shotTimer = 0.45 + Math.random() * 0.5;
-              b.strafeTimer = 0.25 + Math.random() * 0.35;
+              // Hiders duck back into cover between bursts.
+              b.strafeTimer = b.style === 'hider' && b.cover ? 0.9 + Math.random() * 0.6 : 0.25 + Math.random() * 0.35;
               b.strafeDir = Math.random() < 0.5 ? -1 : 1;
             }
           }
+        } else if (b.style === 'hider' && b.cover) {
+          desired.set(b.cover.x - b.pos.x, 0, b.cover.z - b.pos.z);
+          if (desired.lengthSq() > 0.1) desired.normalize().multiplyScalar(STRAFE_SPEED);
+          else desired.set(0, 0, 0);
         } else {
           desired.set(-toP.z * b.strafeDir, 0, toP.x * b.strafeDir).normalize().multiplyScalar(STRAFE_SPEED);
+          // Aggressors close the distance while strafing.
+          if (b.style === 'aggro' && dist > 5) desired.add(new THREE.Vector3(toP.x, 0, toP.z).normalize().multiplyScalar(3.5));
         }
+      } else if (b.style === 'hider' && !this.passive && this.hide(b, dt, pEye, player, desired)) {
+        faceYaw = b.peek > 0 || desired.lengthSq() < 0.1 ? Math.atan2(-toP.x, -toP.z) : Math.atan2(-desired.x, -desired.z);
       } else {
         // Patrol or move to last known position.
         const target = b.waypoint;
+        if (b.style === 'aggro' && !this.passive && (b.huntT -= dt) <= 0) {
+          // Hunters home in on the player's rough position.
+          b.huntT = 3 + Math.random() * 2;
+          target.set(pFeet.x + (Math.random() - 0.5) * 10, 0, pFeet.z + (Math.random() - 0.5) * 10);
+        }
         const d = new THREE.Vector3(target.x - b.pos.x, 0, target.z - b.pos.z);
         if (d.length() < 1.5) b.waypoint.copy(this.arena.randomWaypoint());
-        desired.copy(d.normalize().multiplyScalar(PATROL_SPEED));
+        desired.copy(d.normalize().multiplyScalar(b.style === 'aggro' && !this.passive ? STRAFE_SPEED : PATROL_SPEED));
         if (this.passive) {
           // Range mode: ADAD-style jukes so targets aren't static.
           b.strafeTimer -= dt;
@@ -313,6 +357,60 @@ export class Bots {
     }
     this.fx.tracer(muzzle, target, 0xff7a85, 0.09);
     sfx.botShot(this.pan(b.pos, camera), dist);
+  }
+
+  /** Hider behaviour when the player isn't visible: hold a covered spot, peek occasionally. Returns false if no cover. */
+  private hide(b: Bot, dt: number, pEye: THREE.Vector3, player: Player, desired: THREE.Vector3) {
+    b.coverTimer -= dt;
+    if (b.coverTimer <= 0) {
+      b.coverTimer = 1 + Math.random() * 0.5;
+      // Relocate if the spot is exposed, or now and then so campers don't sit forever.
+      if (!b.cover || b.holdT > 10 || !this.hiddenFrom(b.cover, pEye, player)) {
+        b.cover = this.findCover(b, pEye, player);
+        b.holdT = 0;
+      }
+    }
+    if (!b.cover) return false;
+    if (b.peek > 0) {
+      b.peek -= dt;
+      desired.set(b.lastSeen.x - b.pos.x, 0, b.lastSeen.z - b.pos.z).normalize().multiplyScalar(STRAFE_SPEED * 0.8);
+      return true;
+    }
+    desired.set(b.cover.x - b.pos.x, 0, b.cover.z - b.pos.z);
+    const len = desired.length();
+    if (len < 0.4) {
+      desired.set(0, 0, 0);
+      b.holdT += dt;
+      if ((b.engaged || b.alerted > 0) && b.holdT > 2 && Math.random() < dt * 0.6) {
+        b.peek = 0.6 + Math.random() * 0.4;
+        b.holdT = 0;
+      }
+    } else {
+      desired.multiplyScalar((len < 2 ? PATROL_SPEED * 0.6 : STRAFE_SPEED) / len);
+      this.avoid(b, desired);
+    }
+    return true;
+  }
+
+  private findCover(b: Bot, pEye: THREE.Vector3, player: Player) {
+    let best: THREE.Vector3 | null = null;
+    let bestScore = Infinity;
+    for (const c of this.arena.cover) {
+      const score = c.distanceTo(b.pos) + Math.random() * 6;
+      if (score > 26 || score >= bestScore || c.distanceTo(pEye) < 6) continue;
+      if (this.list.some((o) => o !== b && o.cover === c)) continue;
+      if (!this.hiddenFrom(c, pEye, player)) continue;
+      best = c;
+      bestScore = score;
+    }
+    return best;
+  }
+
+  private hiddenFrom(c: THREE.Vector3, pEye: THREE.Vector3, player: Player) {
+    const d = new THREE.Vector3(c.x - pEye.x, 1.3 - pEye.y, c.z - pEye.z);
+    const len = d.length();
+    const hit = this.physics.castRay(pEye, d.divideScalar(len), len, player.ch.body);
+    return !!hit && hit.dist < len - 0.6;
   }
 
   private pan(p: THREE.Vector3, camera: THREE.Camera) {

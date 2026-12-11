@@ -37,7 +37,9 @@ Play goes fullscreen with Keyboard Lock (Chromium) so Ctrl-combos like Ctrl+W ca
 
 ## Features
 
-- **Weapons:** Vandal (auto, ADS zoom), Classic (semi-auto, burst alt fire), Knife (fastest run speed).
+- **Weapons:** Vandal (auto, ADS zoom), Classic (semi-auto, burst alt fire), Knife (fastest run speed). Switching plays a draw flair: guns rise and get racked, the knife is flipped in hand.
+- **Bots:** 5 by default (1–20 in Settings › Match). Three personalities: *aggressors* hunt you and push while shooting, *hiders* hold cover behind obstacles and peek, *patrollers* roam.
+- **Themes:** Gray Box (default, no textures), Desert Outpost, Neon City, Arctic Base, Jungle Ruins, or Random, in Settings › Video. Walls, floors, crates and bots get procedural textures; the enemy highlight color still applies.
 - **Knife:** light slash 50, heavy stab 75. Damage doubles on a backstab (unaware bot or from behind), so heavy backstab = instant **ASSASSINATION**. Knife kills heal +50 HP.
 - **Stealth:** running footsteps (14 m), landings (10 m) and gunfire (40 m) alert bots, which go investigate. Shift-walk and crouch are silent.
 - **Randomize:** each game generates a seeded, point-symmetric map with new palette and spawns (toggle off for the fixed Classic map).
@@ -55,8 +57,9 @@ Stack: Vite + TypeScript + Three.js + Rapier (kinematic character controllers) +
 | `src/engine/physics.ts` | Rapier world, character controller, raycasts |
 | `src/engine/audio.ts` | synthesized SFX (no audio files) |
 | `src/engine/fx.ts` | tracers and impacts |
-| `src/game/arena.ts` | Classic layout + seeded random maps, waypoints, spawns |
-| `src/game/bots.ts` | steering-behavior bots: patrol, detect, burst-fire, respawn |
+| `src/game/arena.ts` | Classic layout + seeded random maps, waypoints, cover spots, spawns |
+| `src/game/themes.ts` | world themes with procedural canvas textures |
+| `src/game/bots.ts` | steering-behavior bots: aggressor/hider/patroller, detect, burst-fire, respawn |
 | `src/game/scoring.ts` | K/D, HS%, accuracy, streak |
 | `src/ui/hud.ts` | in-game HUD, kill feed, scoreboard |
 | `src/ui/menu.ts` | splash, title, pause, results, settings UI |

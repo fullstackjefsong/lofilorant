@@ -98,12 +98,18 @@ export class Sfx {
     });
   }
 
-  equip(knife: boolean) {
+  /** Draw sound timed to the equip flair: knife spin whooshes + catch, or a gun rack (pull, snap). */
+  equip(knife: boolean, dur: number) {
     this.play(0.35, (d, t) => {
-      if (knife) this.burst(d, t, 0.25, 3000, 6, 1, 'bandpass', 7000);
-      else {
-        this.burst(d, t + 0.05, 0.04, 1500, 5, 1);
-        this.burst(d, t + 0.25, 0.05, 2400, 5, 1);
+      if (knife) {
+        for (let i = 0; i < 3; i++) this.burst(d, t + 0.05 + i * 0.14, 0.12, 1800 + i * 400, 3, 0.7, 'bandpass', 4200);
+        this.burst(d, t + dur * 0.8, 0.03, 3200, 6, 1);
+        this.tone(d, t + dur * 0.8, 0.12, 2900, 2800, 0.15, 'triangle');
+      } else {
+        this.burst(d, t + 0.05, 0.04, 1500, 5, 0.6);
+        this.burst(d, t + dur * 0.55, 0.07, 1300, 4, 1, 'bandpass', 900);
+        this.burst(d, t + dur * 0.72, 0.04, 2600, 5, 1);
+        this.tone(d, t + dur * 0.72, 0.05, 700, 300, 0.4, 'square');
       }
     });
   }

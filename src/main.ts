@@ -13,6 +13,7 @@ import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { TitleScene } from './ui/title';
 import { loadSettings } from './ui/settings';
+import { getTheme, THEME_IDS } from './game/themes';
 
 type State = 'title' | 'playing' | 'paused' | 'results';
 const FOV = 70;
@@ -87,7 +88,9 @@ function spawnPlayer() {
 
 function newGame() {
   apply();
-  arena.build(s.randomize ? (Math.random() * 2 ** 31) | 0 : null);
+  const themeId = s.theme === 'random' ? THEME_IDS[1 + ((Math.random() * (THEME_IDS.length - 1)) | 0)] : s.theme;
+  arena.build(s.randomize ? (Math.random() * 2 ** 31) | 0 : null, themeId);
+  bots.setTheme(themeId === 'none' ? null : getTheme(themeId));
   spawnPlayer();
   physics.step(1 / 60);
   bots.setCount(s.bots, player.feet);

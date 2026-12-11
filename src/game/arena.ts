@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import type { Physics, RAPIER } from '../engine/physics';
+import { boxGeometry, getTheme, type ThemeId } from './themes';
+
+type Surface = { color: number; tex?: THREE.Texture; glow?: THREE.Texture; glowColor?: number; tile?: number };
 
 /** [x, z, width(x), depth(z), height] */
 type Box = [number, number, number, number, number];
@@ -47,6 +50,8 @@ export class Arena {
   /** Meshes bullets can hit (walls, floor, crates). */
   readonly meshes: THREE.Mesh[] = [];
   readonly waypoints: THREE.Vector3[] = [];
+  /** Spots tucked against obstacles that bots can hide behind. */
+  readonly cover: THREE.Vector3[] = [];
   name = 'Classic';
   seed: number | null = null;
   private readonly group = new THREE.Group();
@@ -55,29 +60,33 @@ export class Arena {
   private botSpawns: THREE.Vector3[] = [];
   private playerSpawns: number[][] = [];
   private readonly geo = new THREE.BoxGeometry(1, 1, 1);
+  private readonly hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 1.6);
+  private readonly sun = new THREE.DirectionalLight(0xffffff, 1.4);
 
   constructor(private scene: THREE.Scene, private physics: Physics) {
     scene.add(this.group);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-    sun.position.set(20, 40, 10);
-    scene.add(sun);
+    this.sun.position.set(20, 40, 10);
+    scene.add(this.hemi, this.sun);
   }
 
   /** null = Classic layout; a number = seeded random symmetric map. */
-  build(seed: number | null) {
+  build(seed: number | null, themeId: ThemeId = 'none') {
     for (const c of this.colliders) this.physics.world.removeCollider(c, false);
     this.colliders = [];
-    for (const m of this.meshes) (m.material as THREE.Material).dispose();
+    for (const m of this.meshes) {
+      (m.material as THREE.Material).dispose();
+      if (m.geometry !== this.geo) m.geometry.dispose();
+    }
     this.group.clear();
     this.meshes.length = 0;
     this.seed = seed;
 
     const rng = mulberry32(seed ?? 7);
-    let wall = 0xe8e8e8;
-    let crate = 0x9aa3ad;
-    let floor = 0x6b6f75;
-    let sky = 0xbfc8d2;
+    const theme = getTheme(themeId);
+    let { sky } = theme;
+    let wall = theme.wall.color;
+    let crate = theme.crate.color;
+    let floor = theme.floor.color;
     if (seed === null) {
       this.name = 'Classic';
       this.boxes = CLASSIC.slice();
@@ -86,22 +95,44 @@ export class Arena {
       this.name = `Proc-${seed.toString(36).toUpperCase().padStart(4, '0').slice(-4)}`;
       this.boxes = this.generate(rng);
       const hue = rng();
-      wall = new THREE.Color().setHSL(hue, 0.15, 0.85).getHex();
+      // Only the untextured look gets a random palette; themes keep their own colours.
+      if (themeId === 'none') {
+        wall = new THREE.Color().setHSL(hue, 0.15, 0.85).getHex();
       crate = new THREE.Color().setHSL((hue + 0.5) % 1, 0.35, 0.55).getHex();
       floor = new THREE.Color().setHSL(hue, 0.08, 0.38).getHex();
-      sky = new THREE.Color().setHSL((hue + 0.1) % 1, 0.3, 0.75).getHex();
+        sky = new THREE.Color().setHSL((hue + 0.1) % 1, 0.3, 0.75).getHex();
+      }
     }
+    this.hemi.intensity = 1.6 * theme.light;
+    this.sun.intensity = 1.4 * theme.light;
     this.scene.background = new THREE.Color(sky);
-    this.scene.fog = new THREE.Fog(sky, 50, 120);
+    this.scene.fog = new THREE.Fog(sky, theme.fogFar * 0.4, theme.fogFar);
+    const W = { ...theme.wall, color: wall };
+    const C = { ...theme.crate, color: crate };
 
-    this.addBox(0, -0.5, 0, HALF * 2, 1, HALF * 2, floor);
+    this.addBox(0, -0.5, 0, HALF * 2, 1, HALF * 2, { ...theme.floor, color: floor });
     for (const [x, z, w, d] of [[0, -HALF, HALF * 2, 1], [0, HALF, HALF * 2, 1], [-HALF, 0, 1, HALF * 2], [HALF, 0, 1, HALF * 2]])
-      this.addBox(x, WALL_H / 2, z, w, WALL_H, d, wall);
-    for (const [x, z, w, d, h] of this.boxes) this.addBox(x, h / 2, z, w, h, d, h > 2.4 ? wall : crate);
+      this.addBox(x, WALL_H / 2, z, w, WALL_H, d, W);
+    for (const [x, z, w, d, h] of this.boxes) this.addBox(x, h / 2, z, w, h, d, h > 2.4 ? W : C);
 
     this.waypoints.length = 0;
     for (let x = -26; x <= 26; x += 4)
       for (let z = -26; z <= 26; z += 4) if (this.free(x, z, 1)) this.waypoints.push(new THREE.Vector3(x, 0, z));
+    this.cover.length = 0;
+    for (const [x, z, w, d, h] of this.boxes) {
+      if (h < 1.05) continue;
+      // Points just off each face, spaced along long walls.
+      for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const along = nx ? d : w;
+        const n = Math.max(1, Math.round(along / 4));
+        for (let i = 0; i < n; i++) {
+          const o = ((i + 0.5) / n - 0.5) * along;
+          const cx = x + nx * (w / 2 + 0.7) + (nz ? o : 0);
+          const cz = z + nz * (d / 2 + 0.7) + (nx ? o : 0);
+          if (Math.abs(cx) < HALF - 1.2 && Math.abs(cz) < HALF - 1.2 && this.free(cx, cz, 0.45)) this.cover.push(new THREE.Vector3(cx, 0, cz));
+        }
+      }
+    }
     this.botSpawns = shuffle(this.waypoints, seed === null ? mulberry32(7) : rng).slice(0, 24);
     if (seed !== null) {
       // Random-map player spawns: free edge points facing the centre.
@@ -158,10 +189,15 @@ export class Arena {
     return out;
   }
 
-  private addBox(x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
-    const m = new THREE.Mesh(this.geo, new THREE.MeshLambertMaterial({ color }));
+  private addBox(x: number, y: number, z: number, w: number, h: number, d: number, s: Surface) {
+    const mat = new THREE.MeshLambertMaterial({ color: s.color, map: s.tex ?? null });
+    if (s.glow) {
+      mat.emissiveMap = s.glow;
+      mat.emissive.setHex(s.glowColor ?? 0xffffff);
+    }
+    const m = new THREE.Mesh(s.tex ? boxGeometry(w, h, d, s.tile ?? 2) : this.geo, mat);
     m.position.set(x, y, z);
-    m.scale.set(w, h, d);
+    if (!s.tex) m.scale.set(w, h, d);
     this.group.add(m);
     this.meshes.push(m);
     this.colliders.push(this.physics.addBox(x, y, z, w / 2, h / 2, d / 2));

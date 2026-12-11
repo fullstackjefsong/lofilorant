@@ -66,7 +66,7 @@ export class Menu {
 
   title() {
     this.screen('title', `<div class="title-l">${BRAND}
-      <h1>LOFI<span>LORANT</span></h1><p class="tag">Movement &amp; aim trainer · 1997 edition</p>
+      <h1>LOFI<span>LORANT</span></h1><p class="tag">Movement &amp; aim trainer</p>
       <button data-do="play" class="big">PLAY</button><button data-do="settings">SETTINGS</button>
       <p class="hint">${this.input.isTouch ? 'Touch controls enabled' : 'Click PLAY to lock the mouse · Esc pauses'}</p></div>
       <footer>© 2026 SONG LABS</footer>`);
