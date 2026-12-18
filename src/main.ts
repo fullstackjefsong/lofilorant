@@ -70,6 +70,7 @@ function apply() {
   bots.setColor(s.enemyColor);
   bots.difficulty = s.difficulty;
   bots.passive = s.mode === 'range';
+  bots.timid = !bots.passive && !s.attack;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * s.renderScale);
 }
 
@@ -100,7 +101,7 @@ function newGame() {
   timeLeft = s.timeLimit ? s.timeLimit * 60 : null;
   deadT = 0;
   hud.deathScreen(null);
-  hud.showBanner(arena.name.toUpperCase(), `${s.mode === 'range' ? 'RANGE' : s.difficulty.toUpperCase()} · ${s.bots} BOTS`, 2.5);
+  hud.showBanner(arena.name.toUpperCase(), `${s.mode === 'range' ? 'RANGE' : s.attack ? s.difficulty.toUpperCase() : 'PEACEFUL'} · ${s.bots} BOTS`, 2.5);
   sfx.matchStart();
 }
 

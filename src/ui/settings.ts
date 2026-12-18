@@ -47,6 +47,7 @@ export interface Settings {
   mode: 'arena' | 'range';
   difficulty: Difficulty;
   bots: number;
+  attack: boolean;
   timeLimit: number;
   randomize: boolean;
   theme: ThemeId | 'random';
@@ -55,7 +56,7 @@ export interface Settings {
 export const DEFAULTS: Settings = {
   sensitivity: 0.5, adsMult: 1, invertY: false, walkToggle: false, crouchToggle: false,
   binds: { ...DEFAULT_BINDS }, xh: {}, enemyColor: 'red', tracers: true, showFps: false, renderScale: 1,
-  fullscreen: true, volume: 0.6, mode: 'arena', difficulty: 'normal', bots: 5, timeLimit: 5, randomize: true,
+  fullscreen: true, volume: 0.6, mode: 'arena', difficulty: 'normal', bots: 5, attack: false, timeLimit: 5, randomize: true,
   theme: 'none',
 };
 
@@ -139,7 +140,8 @@ export const FIELDS: Field[] = [
   { k: 'showFps', label: 'Show FPS', tab: 'VIDEO', bool: true },
   { k: 'fullscreen', label: 'Fullscreen on Play (makes Ctrl crouch safe)', tab: 'VIDEO', bool: true },
   { k: 'volume', label: 'Overall Volume', tab: 'AUDIO', range: [0, 1, 0.05] },
-  { k: 'mode', label: 'Mode', tab: 'MATCH', opts: [['arena', 'Arena (bots shoot back)'], ['range', 'Range (passive targets)']] },
+  { k: 'mode', label: 'Mode', tab: 'MATCH', opts: [['arena', 'Arena (bots roam)'], ['range', 'Range (passive targets)']] },
+  { k: 'attack', label: 'Attack Mode (enemies hunt and shoot you)', tab: 'MATCH', bool: true },
   { k: 'difficulty', label: 'Bot Difficulty', tab: 'MATCH', opts: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']] },
   { k: 'bots', label: 'Number of Enemies', tab: 'MATCH', range: [1, 20, 1] },
   { k: 'timeLimit', label: 'Match Length', tab: 'MATCH', opts: [[0, 'Unlimited'], [2, '2 min'], [5, '5 min'], [10, '10 min']] },

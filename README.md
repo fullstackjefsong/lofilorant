@@ -38,12 +38,12 @@ Play goes fullscreen with Keyboard Lock (Chromium) so Ctrl-combos like Ctrl+W ca
 ## Features
 
 - **Weapons:** Vandal (auto, ADS zoom), Classic (semi-auto, burst alt fire), Knife (fastest run speed). Switching plays a draw flair: guns rise and get racked, the knife is flipped in hand.
-- **Bots:** 5 by default (1–20 in Settings › Match). Three personalities: *aggressors* hunt you and push while shooting, *hiders* hold cover behind obstacles and peek, *patrollers* roam.
+- **Bots:** 5 by default (1–20 in Settings › Match). **Peaceful by default:** they never shoot — they run away or hide behind cover when you get close. Turn on **Attack Mode** in Settings › Match for real fights, with three personalities: *aggressors* hunt you and push while shooting, *hiders* hold cover behind obstacles and peek, *patrollers* roam.
 - **Themes:** Gray Box (default, no textures), Desert Outpost, Neon City, Arctic Base, Jungle Ruins, or Random, in Settings › Video. Walls, floors, crates and bots get procedural textures; the enemy highlight color still applies.
 - **Knife:** light slash 50, heavy stab 75. Damage doubles on a backstab (unaware bot or from behind), so heavy backstab = instant **ASSASSINATION**. Knife kills heal +50 HP.
 - **Stealth:** running footsteps (14 m), landings (10 m) and gunfire (40 m) alert bots, which go investigate. Shift-walk and crouch are silent.
 - **Randomize:** each game generates a seeded, point-symmetric map with new palette and spawns (toggle off for the fixed Classic map).
-- **Settings:** sensitivity, scoped multiplier, invert, hold/toggle walk & crouch, key binds, full Valorant crosshair editor with profile-code import/copy, enemy highlight color, tracers, render scale, FPS, volume, mode, difficulty, bot count, match length.
+- **Settings:** sensitivity, scoped multiplier, invert, hold/toggle walk & crouch, key binds, full Valorant crosshair editor with profile-code import/copy, enemy highlight color, tracers, render scale, FPS, volume, mode, attack mode, difficulty, bot count, match length.
 - **SFX:** all synthesized (shots, knife, equip, ADS, whiz, footsteps, heartbeat, kill streak pitch, match beeps). No music.
 - **Title:** SONG Labs splash and a red/black title screen with a low-poly agent.
 

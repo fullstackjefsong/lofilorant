@@ -120,6 +120,8 @@ export class Bots {
   readonly list: Bot[] = [];
   difficulty: Difficulty = 'normal';
   passive = false;
+  /** Peaceful mode: bots never shoot; they break line of sight or run from the player. */
+  timid = false;
   color: [number, number] = ENEMY_COLORS.red;
   private theme: Theme | null = null;
   private readonly tmp = new THREE.Vector3();
@@ -242,7 +244,7 @@ export class Bots {
 
       const desired = new THREE.Vector3();
       let faceYaw: number | null = null;
-      if (b.canSee) {
+      if (b.canSee && !this.timid) {
         b.engaged = true;
         b.seeTime += dt;
         b.lostTime = 0;
@@ -284,19 +286,27 @@ export class Bots {
           // Aggressors close the distance while strafing.
           if (b.style === 'aggro' && dist > 5) desired.add(new THREE.Vector3(toP.x, 0, toP.z).normalize().multiplyScalar(3.5));
         }
-      } else if (b.style === 'hider' && !this.passive && this.hide(b, dt, pEye, player, desired)) {
+      } else if (this.timid && (b.canSee || b.alerted > 0 || dist < 12)) {
+        // Threatened in peaceful mode: duck behind cover, otherwise sprint away with a sideways juke.
+        if (!this.hide(b, dt, pEye, player, desired)) {
+          desired.set(-toP.x - toP.z * b.strafeDir * 0.5, 0, -toP.z + toP.x * b.strafeDir * 0.5).normalize().multiplyScalar(STRAFE_SPEED);
+          this.avoid(b, desired);
+          this.stuckCheck(b, dt, desired);
+        }
+        if (desired.lengthSq() > 0.1) faceYaw = Math.atan2(-desired.x, -desired.z);
+      } else if (b.style === 'hider' && !this.passive && !this.timid && this.hide(b, dt, pEye, player, desired)) {
         faceYaw = b.peek > 0 || desired.lengthSq() < 0.1 ? Math.atan2(-toP.x, -toP.z) : Math.atan2(-desired.x, -desired.z);
       } else {
         // Patrol or move to last known position.
         const target = b.waypoint;
-        if (b.style === 'aggro' && !this.passive && (b.huntT -= dt) <= 0) {
+        if (b.style === 'aggro' && !this.passive && !this.timid && (b.huntT -= dt) <= 0) {
           // Hunters home in on the player's rough position.
           b.huntT = 3 + Math.random() * 2;
           target.set(pFeet.x + (Math.random() - 0.5) * 10, 0, pFeet.z + (Math.random() - 0.5) * 10);
         }
         const d = new THREE.Vector3(target.x - b.pos.x, 0, target.z - b.pos.z);
         if (d.length() < 1.5) b.waypoint.copy(this.arena.randomWaypoint());
-        desired.copy(d.normalize().multiplyScalar(b.style === 'aggro' && !this.passive ? STRAFE_SPEED : PATROL_SPEED));
+        desired.copy(d.normalize().multiplyScalar(b.style === 'aggro' && !this.passive && !this.timid ? STRAFE_SPEED : PATROL_SPEED));
         if (this.passive) {
           // Range mode: ADAD-style jukes so targets aren't static.
           b.strafeTimer -= dt;
@@ -381,7 +391,7 @@ export class Bots {
     if (len < 0.4) {
       desired.set(0, 0, 0);
       b.holdT += dt;
-      if ((b.engaged || b.alerted > 0) && b.holdT > 2 && Math.random() < dt * 0.6) {
+      if (!this.timid && (b.engaged || b.alerted > 0) && b.holdT > 2 && Math.random() < dt * 0.6) {
         b.peek = 0.6 + Math.random() * 0.4;
         b.holdT = 0;
       }
